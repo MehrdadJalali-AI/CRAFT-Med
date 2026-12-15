@@ -1,7 +1,18 @@
+
+# CRAFT-Med
+
+
+**CRAFT: a counterfactual retrieval-augmented graph transformer for explainable next-test recommendation in emergency medicine**
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="CRAFT1.jpg">
+    <img src="CRAFT1.jpg" alt="CRAFT: Explainable Next-Test Recommendation" width="100%" style="max-width: 1200px; border-radius: 8px; box-shadow: 0 4px 20px rgba(0,0,0,0.06);">
+  </picture>
+</p>
+
 # CRAFT-Med
 
 **CRAFT: a counterfactual retrieval-augmented graph transformer for explainable next-test recommendation in emergency medicine**
-
 At a decision time in the emergency department (ED), CRAFT-Med ranks the diagnostic tests that have not yet been ordered for a chest-pain patient by their expected information gain (EIG) about the differential diagnosis, and explains every recommendation with a counterfactual: the smallest plausible change of the current evidence that would remove the test from the top-3 list.
 
 This repository contains **code only**. It contains no patient data, no derived patient-level files, no model checkpoints and no results. The models are trained and evaluated on MIMIC-IV, MIMIC-IV-ED and MIMIC-IV-ECG, which every user has to obtain from PhysioNet under their own credentialed access (see [Data](#1-data-access-mimic-iv-on-physionet)).
