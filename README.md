@@ -6,7 +6,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="CRAFT1.jpeg">
-    <img src="CRAFT1.jpeg" alt="CRAFT: Explainable Next-Test Recommendation" width="100%" style="max-width: 1200px; border-radius: 8px; box-shadow: 0 4px 20px rgba(0,0,0,0.06);">
+    <img src="CRAFT1.png" alt="CRAFT: Explainable Next-Test Recommendation" width="100%" style="max-width: 1200px; border-radius: 8px; box-shadow: 0 4px 20px rgba(0,0,0,0.06);">
   </picture>
 </p>
 
