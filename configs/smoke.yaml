@@ -1,0 +1,7 @@
+# Quick end-to-end check on a subsample of the real data (outputs under run_tag "smoke").
+project: {run_tag: smoke, seeds: [11]}
+limit_subjects: 3000
+model: {max_epochs: 2, patience: 1, ablations: [no_retrieval]}
+gbm: {aug_copies: 1, max_iter: 50}
+eval: {bootstrap_n: 50, max_steps: 2}
+cf: {n_stays: 10, max_edits: 2}

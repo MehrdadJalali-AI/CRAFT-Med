@@ -1,0 +1,19 @@
+# Never commit MIMIC data, derived patient-level files, checkpoints or run outputs
+outputs/
+data/
+*.parquet
+*.csv.gz
+*.pt
+*.pth
+*.ckpt
+*.pkl
+*.npy
+*.npz
+*.zip
+*.log
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/

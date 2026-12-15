@@ -1,0 +1,12 @@
+# v4 smoke3: same 3,000-patient subsample as smoke/smoke2, but trained long enough to judge the method.
+# Questions: (1) does CRAFT beat the prevalence-only baseline? (2) is EIG > 0 and does the top-K vary?
+# (3) is the belief-consistency penalty helping or collapsing the result dependence (ablation no_consistency)?
+# On synthetic data the target loss stays on a prevalence-level plateau for 10-20 epochs before it falls
+# (lr 0.001); smoke2 (2 epochs) stopped long before. Hence lr 0.001, at least 30 epochs, patience 10.
+project: {run_tag: smoke3, seeds: [11]}
+limit_subjects: 3000
+compute: {device: cpu}          # no GPU without approval; override with --set compute.device=cuda
+model: {lr: 0.001, max_epochs: 60, min_epochs: 30, patience: 10, ablations: [no_retrieval, no_consistency]}
+gbm: {aug_copies: 3, max_iter: 300}
+eval: {bootstrap_n: 200, max_steps: 2}
+cf: {n_stays: 60, max_edits: 2}

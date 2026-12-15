@@ -1,0 +1,152 @@
+# =====================================================================================
+# CRAFT-Med: Counterfactual Graph-Based Recommendation of Diagnostic Tests in Emergency Medicine
+# Single source of truth for paths, actions, targets, models and evaluation.
+# Override on the command line:  --set eval.bootstrap_n=200 --set project.run_tag=test
+# =====================================================================================
+project:
+  name: CRAFT-Med
+  run_tag: main                 # outputs go to <out_root>/<subdir>/<run_tag>/
+  seeds: [11, 23, 37]           # CRAFT model seeds (main results averaged / reported per seed)
+
+paths:
+  root: ~/vault/Sabzevari                     # unchanged from the ACS project
+  prev_processed: data/processed/main         # read-only: cohort_final, static_T*, events_T* (ACS project)
+  raw_ecg: data/raw/mimic-iv-ecg              # read-only
+  raw_hosp: data/raw/mimic-iv/hosp            # read-only
+  raw_ed: data/raw/mimic-iv-ed/ed             # read-only
+  ecg_tools: data/processed/main/agents/ecg_tools.parquet   # optional (ST flags of the index ECG)
+  out_root: CRAFT-Med/outputs                 # ALL outputs of this package (relative to root)
+
+compute:
+  device: auto                  # auto | cuda | cpu   (auto uses the GPU if one is visible)
+  n_workers: 32
+  batch_size: 256               # training batch
+  check_index: false            # v4.2: check concept-id ranges on every forward pass (debugging; slower)
+  infer_batch: 4096             # rows per forward pass during EIG / counterfactual search
+
+decisions: [T0, T1]             # decision points (must be horizons of the ACS project)
+primary_decision: T0
+action_window_h: 6              # a test counts as "performed" if sampled in (T, T + window] during the ED stay
+include_pending_in_state: false # pending orders reveal clinician suspicion -> excluded from the state by default
+min_cell: 10                    # suppress exported aggregates with fewer stays
+
+labs:                           # hosp.labevents itemids (00_check prints d_labitems labels -> VERIFY)
+  items:
+    troponin_t: [51003]
+    ck_mb: [50911]
+    creatinine: [50912]
+    potassium: [50971]
+    sodium: [50983]
+    glucose: [50931]
+    bun: [51006]
+    bicarbonate: [50882]
+    hemoglobin: [51222]
+    wbc: [51301]
+    platelets: [51265]
+    ntprobnp: [50963]
+    d_dimer: [50915]
+    lactate: [50813]
+    inr: [51237]
+    lipase: [50956]
+  history_lookback_days: 365
+  parse_censored: true          # "<0.01" (valuenum missing) -> 0.5 x limit; ">x" -> x
+  max_state_labs: 16
+
+# Orderable units ("actions"). Items of labs are lab names above; ECG items are machine measurements.
+# turnaround_h: null -> measured on the training split (median storetime - charttime).
+# cost_usd: approximate US Medicare clinical laboratory fee schedule values (VERIFY before reporting costs).
+actions:
+  TROP:       {items: [troponin_t], cost_usd: 13.0, turnaround_h: null}
+  CKMB:       {items: [ck_mb], cost_usd: 14.0, turnaround_h: null}
+  BMP:        {items: [creatinine, potassium, sodium, glucose, bun, bicarbonate], cost_usd: 9.0, turnaround_h: null}
+  CBC:        {items: [hemoglobin, wbc, platelets], cost_usd: 8.0, turnaround_h: null}
+  DDIMER:     {items: [d_dimer], cost_usd: 13.0, turnaround_h: null}
+  NTPROBNP:   {items: [ntprobnp], cost_usd: 36.0, turnaround_h: null}
+  LACTATE:    {items: [lactate], cost_usd: 12.0, turnaround_h: null}
+  COAG:       {items: [inr], cost_usd: 4.5, turnaround_h: null}
+  LIPASE:     {items: [lipase], cost_usd: 7.5, turnaround_h: null}
+  ECG_REPEAT: {items: [ecg_hr, ecg_pr, ecg_qrs, ecg_qtc, ecg_qrs_axis, ecg_t_axis], cost_usd: 15.0, turnaround_h: 0.1}
+
+ecg:
+  measurement_missing_sentinel: 29999
+
+# Differential diagnosis of the chest-pain ED encounter (codes of the index ED stay or its admission;
+# ICD codes without dots). ACS is taken from the ACS-project label (identical definition).
+targets:
+  acs:               {from_cohort: label_acs, weight: 1.0}
+  pulmonary_embolism: {icd10: ["I26"], icd9: ["4151"], weight: 1.0}
+  heart_failure:      {icd10: ["I50"], icd9: ["428"], weight: 1.0}
+  pneumonia:          {icd10: ["J12", "J13", "J14", "J15", "J16", "J17", "J18"], icd9: ["480", "481", "482", "483", "484", "485", "486"], weight: 1.0}
+  atrial_fibrillation: {icd10: ["I48"], icd9: ["42731", "42732"], weight: 1.0}
+  pancreatitis:       {icd10: ["K85"], icd9: ["5770"], weight: 1.0}
+  aortic_dissection:  {icd10: ["I710"], icd9: ["4410"], weight: 1.0}
+  min_train_positives: 30       # targets with fewer training positives are dropped (logged)
+
+encode:
+  n_bins: 5                     # quantile bins (fit on TRAIN only)
+  max_state_tokens: 112
+  # concept (node) types; mutable types may be edited by counterfactuals, immutable never
+  mutable_types: [vital, lab, ecg, complaint]
+  immutable_types: [demographic, triage, disease, medication, labhist]
+
+model:                          # CRAFT heterogeneous visit-concept graph + case retrieval
+  d_model: 128
+  n_layers: 2
+  n_heads: 4
+  dropout: 0.1
+  k_neighbors: 20
+  retrieval_tau: 0.1
+  lr: 3.0e-4
+  weight_decay: 0.01
+  max_epochs: 40
+  patience: 5
+  min_epochs: 10                # v4: no early stopping before this epoch (v3 stopped on the initial plateau)
+  result_loss_weight: 0.5
+  consistency_weight: 1.0       # belief-consistency (martingale) penalty; ablation "no_consistency"
+  ipw_clip: 0.05                # propensity floor for inverse-probability weighting of the result heads
+  ablations: [no_retrieval, no_ipw, no_time, no_consistency]   # trained with the first seed only
+
+eig:
+  n_samples: 8                  # Monte-Carlo samples of a test result
+  objective: differential       # differential (weighted sum of target entropies) | acs
+  time_offset_h: 0.25           # time-aware score = EIG / (turnaround_h + offset)
+  prior: mixture                # v4: mixture = H(mean of sampled posteriors) - mean H(posterior)  (mutual information, >= 0)
+                                #     model   = v3 behaviour, H(state-only prediction) - mean H(posterior) (can be < 0)
+
+gbm:                            # non-graph value-of-information baseline (HistGradientBoosting)
+  aug_copies: 3
+  max_iter: 300
+  learning_rate: 0.05
+  max_leaf_nodes: 31
+
+eval:
+  splits: [val, test, test_temporal]
+  final_test: true              # evaluate the test sets in the same run (set false to stop at validation)
+  top_k: 3
+  max_steps: 4
+  bootstrap_n: 1000
+  bootstrap_seed: 2026
+  shift_lambdas: [0.0, 0.25, 0.5]   # selection-bias sensitivity: shift sampled results toward the normal bin
+  rule_out_sensitivity: 0.99
+  neutral_split: select         # the neutral evaluator is fitted on this split only (judges, never recommends)
+  neutral_C: auto               # v4: L2 strength by 5-fold CV by stay (auto) or a fixed number (v3 used 0.1)
+
+cf:
+  split: test
+  n_stays: 200                  # stays explained (stratified by ACS); each top-K test is explained
+  max_edits: 3
+  beam: 2
+  methods: [craft_beam, greedy_saliency, random, nearest_neighbour]
+  seed: 7
+
+extra:                          # v4.3: scripts/09_extra.py (CPU, no training; reads the checkpoints of source_tag)
+  source_tag: null              # run tag whose processed arrays and checkpoints are read (null = this run tag)
+  decisions: [T0]               # primary decision only by default (add T1 if time allows)
+  splits: [test, test_temporal]
+  bootstrap_n: 1000
+  mc_samples: 32                # second Monte-Carlo setting for the CRAFT EIG (step 0 only)
+  rule_order: [TROP, ECG_REPEAT, NTPROBNP, DDIMER]   # fixed clinical rule, then training popularity
+  drop_actions: [CKMB]          # sensitivity analysis without these actions
+  rule_out_sensitivity: 0.98
+  auc_steps: [1, 2, 3, 4]
+  curve_recommenders: [craft_eig, craft_ens3, gbm_eig, clinician, rule_trop_first, popularity, random]
